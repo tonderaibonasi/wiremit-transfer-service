@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#022731">
+    <title>Wiremit · Transfer workspace</title>
+    <link rel="icon" href="/assets/wiremit.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to workspace</a>
+    <aside class="sidebar">
+        <a class="brand" href="/" aria-label="Wiremit workspace"><img src="/assets/wiremit.svg" alt="Wiremit" width="216" height="49"></a>
+        <p class="workspace-label">Transfer workspace</p>
+        <nav aria-label="Workspace navigation">
+            <button class="nav-item active" id="transfers-nav" aria-current="page"><img src="/assets/transfers.svg" alt="">Transfers</button>
+            <button class="nav-item" id="reports-nav" disabled><img src="/assets/reports.svg" alt="">Reports</button>
+        </nav>
+        <p class="sidebar-footer"><span id="workspace-currency"></span> · Demo workspace</p>
+    </aside>
+
+    <main id="main" tabindex="-1">
+        <header class="page-header">
+            <div><h1 id="page-title">Transfers</h1><p id="page-subtitle">Create and manage transfers.</p></div>
+            <button class="health" id="health" aria-label="Check system health"><span class="health-dot"></span><span id="health-label">Checking system…</span></button>
+        </header>
+        <div id="notice" class="notice" role="status" hidden><span id="notice-text"></span><button id="dismiss-notice">Dismiss</button></div>
+        <div id="startup-error" class="startup-error" role="alert" hidden><p id="startup-message"></p><button class="secondary-button" id="retry-startup">Retry connection</button></div>
+
+        <section class="workspace-grid" id="transfers-view" aria-label="Transfer workspace">
+            <section class="history" aria-labelledby="history-title">
+                <h2 id="history-title">Transfer history</h2>
+                <div class="history-toolbar">
+                    <label class="sr-only" for="history-customer">History customer</label>
+                    <select id="history-customer" disabled><option value="">Loading customers…</option></select>
+                    <label class="sr-only" for="status-filter">Filter by status</label>
+                    <select id="status-filter" disabled><option value="">All statuses</option></select>
+                </div>
+                <div class="table-scroll" aria-busy="true" id="history-region">
+                    <table class="transfer-table">
+                        <caption class="sr-only">Selected customer's transfers, newest first</caption>
+                        <thead><tr><th scope="col">Transfer</th><th scope="col">Recipient</th><th scope="col" class="money">Amount</th><th scope="col" class="money">Fee</th><th scope="col">Status</th><th scope="col" class="action">Action</th></tr></thead>
+                        <tbody id="transfer-rows"><tr><td colspan="6" class="empty-state">Loading transfers…</td></tr></tbody>
+                    </table>
+                </div>
+                <footer class="table-footer"><span id="transfer-count" aria-live="polite"></span><span id="amounts-currency"></span></footer>
+                <button class="text-button refresh-button" id="refresh-transfers">Refresh transfers</button>
+            </section>
+
+            <section class="new-transfer" aria-labelledby="new-transfer-title">
+                <h2 id="new-transfer-title">New transfer</h2>
+                <form id="transfer-form" novalidate>
+                    <div class="field"><label for="form-customer">Customer</label><select id="form-customer" name="customerId" disabled required><option value="">Loading customers…</option></select></div>
+                    <div class="field"><label for="form-recipient">Recipient</label><select id="form-recipient" name="recipientId" disabled required><option value="">Select a customer</option></select></div>
+                    <div class="field amount-field">
+                        <label for="amount">Amount</label>
+                        <div class="amount-input"><span id="amount-currency"></span><input id="amount" name="amount" type="number" inputmode="decimal" autocomplete="off" placeholder="0.00" required disabled aria-describedby="amount-help form-message"></div>
+                        <p class="field-help" id="amount-help"></p>
+                    </div>
+                    <div id="form-message" class="form-message" role="alert" hidden></div>
+                    <div class="cost-breakdown" aria-live="polite" aria-atomic="true">
+                        <div class="cost-row"><span>Transfer amount</span><span id="quote-amount">—</span></div>
+                        <div class="cost-row fee-row"><span>Fee</span><span id="quote-fee">—</span></div>
+                        <p class="field-help" id="fee-description"></p>
+                        <div class="total-row"><span>Total to pay</span><strong id="quote-total">—</strong></div>
+                    </div>
+                    <button class="primary-button" id="create-transfer" type="submit" disabled><span id="create-label">Create transfer</span><img src="/assets/arrow-right.svg" alt=""></button>
+                    <p class="created-note" id="created-note"></p>
+                </form>
+            </section>
+        </section>
+
+        <section id="reports-view" aria-label="Database reports" hidden>
+            <div class="report-toolbar"><div class="report-tabs" role="group" aria-label="Choose report">
+                <button data-report="pending" class="report-tab active" aria-pressed="true">Pending over 1 hour</button>
+                <button data-report="monthly" class="report-tab" aria-pressed="false">Monthly totals</button>
+                <button data-report="inactive" class="report-tab" aria-pressed="false">Customers without transfers</button>
+            </div><button class="text-button" id="refresh-report">Refresh report</button></div>
+            <section class="report-content" aria-labelledby="report-title"><h2 id="report-title">Loading report…</h2><p class="report-description" id="report-description"></p>
+                <div class="table-scroll" id="report-region" aria-busy="true"><table class="report-table"><caption class="sr-only" id="report-caption">Report results</caption><thead id="report-head"></thead><tbody id="report-rows"></tbody></table></div>
+                <footer class="table-footer"><span id="report-count"></span><span id="report-updated"></span></footer>
+            </section>
+        </section>
+    </main>
+
+    <dialog id="cancel-dialog" aria-labelledby="cancel-title" aria-describedby="cancel-description">
+        <h2 id="cancel-title">Cancel transfer?</h2><p id="cancel-description"></p>
+        <p id="cancel-error" class="form-message" role="alert" hidden></p>
+        <div class="dialog-actions"><button class="secondary-button" id="keep-transfer">Keep transfer</button><button class="danger-button" id="confirm-cancel">Cancel transfer</button></div>
+    </dialog>
+</body>
+</html>

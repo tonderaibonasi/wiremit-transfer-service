@@ -25,6 +25,13 @@ the automated tests. PostgreSQL loads `database/schema.sql`, followed by
 `database/sample_data.sql`, when its data volume is first created. The API waits
 for database readiness and validates the schema without modifying it.
 
+Open `http://localhost:8080/` for the transfer dashboard. Customer and recipient
+selectors, transfer history, status filters, live fee previews, and all three reports
+use the backend API. The browser contains no sample records or fee calculation.
+Cancel is available only when the API marks a transfer as cancellable. The dashboard
+is served by Spring Boot, with local fonts and icons; no frontend build tool or
+separate server is required.
+
 ```sh
 docker compose ps
 docker compose logs api
@@ -81,6 +88,11 @@ then builds and starts the Compose stack and checks `/health`.
 | GET | `/transfers/{id}` | 200 with the transfer; 404 if missing |
 | PATCH | `/transfers/{id}/cancel` | 200 if cancelled; 404 if missing; 409 unless PENDING |
 | GET | `/customers/{id}/transfers` | Newest first; optional `?status=PENDING`; 404 if the customer is missing |
+| GET | `/customers` | Customer dropdown data from the database |
+| GET | `/customers/{id}/recipients` | Recipients belonging to the customer |
+| GET | `/workspace/options` | Currency, amount limits, fee rule, and allowed statuses |
+| POST | `/transfers/quote` | Fee and total for an `amount`, without saving a transfer |
+| GET | `/reports/{type}` | Live `pending`, `monthly`, or `inactive` report |
 
 Example in PowerShell using the sample customer and recipient:
 

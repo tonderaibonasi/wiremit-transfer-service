@@ -48,8 +48,12 @@ jobs:
         env:
           DB_PASSWORD: test_only_password
         run: docker compose up --build --detach --wait --wait-timeout 120
-      - name: Check container API
-        run: curl --fail --silent --show-error http://localhost:8080/health
+      - name: Check container dashboard and API
+        run: |
+          curl --fail --silent --show-error http://localhost:8080/health
+          curl --fail --silent --show-error http://localhost:8080/ --output /tmp/wiremit-dashboard.html
+          curl --fail --silent --show-error -H 'Content-Type: application/json' \
+            --data '{"amount":100.50}' http://localhost:8080/transfers/quote
       - name: Container logs
         if: failure()
         working-directory: .

@@ -250,4 +250,120 @@ class TransferApiTest {
     private long transferCount() {
         return jdbc.queryForObject("SELECT COUNT(*) FROM transfers", Long.class);
     }
+
+    @Test
+    void servesDashboard() throws Exception {
+        mvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl("index.html"));
+        mvc.perform(get("/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(containsString("Transfer workspace")));
+        mvc.perform(get("/app.js")).andExpect(status().isOk());
+    }
+
+    @Test
+    void exposesAuthoritativeTransferRules() throws Exception {
+        mvc.perform(get("/workspace/options"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currency").value("USD"))
+                .andExpect(jsonPath("$.minimumAmount").value(10))
+                .andExpect(jsonPath("$.maximumAmount").value(1000))
+                .andExpect(jsonPath("$.amountStep").value(0.01))
+                .andExpect(jsonPath("$.initialStatus").value("PENDING"))
+                .andExpect(jsonPath("$.statuses.length()").value(4));
+    }
+
+    @Test
+    void customerLookupReflectsDatabaseChanges() throws Exception {
+        jdbc.update("UPDATE customers SET name=? WHERE id=1", "Updated customer name");
+        mvc.perform(get("/customers"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].name").value("Updated customer name"));
+    }
+
+    @Test
+    void recipientLookupIsScopedToCustomer() throws Exception {
+        mvc.perform(get("/customers/1/recipients"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(1))
+                .andExpect(jsonPath("$[1].id").value(2));
+        mvc.perform(get("/customers/2/recipients"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(3));
+        mvc.perform(get("/customers/999999/recipients")).andExpect(status().isNotFound());
+        mvc.perform(get("/customers/0/recipients")).andExpect(status().isBadRequest());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"10.00,2.00,12.00", "50.00,2.00,52.00", "66.67,2.00,68.67",
+        "100.00,3.00,103.00", "1000.00,30.00,1030.00", "100.50,3.02,103.52"})
+    void quotesFeesWithoutCreatingTransfer(String amount, double fee, double total) throws Exception {
+        long before = transferCount();
+        mvc.perform(post("/transfers/quote").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":" + amount + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fee").value(fee))
+                .andExpect(jsonPath("$.total").value(total));
+        assertEquals(before, transferCount());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"9.99", "1000.01", "100.001", "null"})
+    void rejectsInvalidQuote(String amount) throws Exception {
+        mvc.perform(post("/transfers/quote").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":" + amount + "}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
+    void reportsWhetherTransferCanBeCancelled() throws Exception {
+        mvc.perform(get("/transfers/1")).andExpect(jsonPath("$.cancellable").value(true));
+        mvc.perform(get("/transfers/3")).andExpect(jsonPath("$.cancellable").value(false));
+    }
+
+    @Test
+    void pendingReportUsesLiveJoinedDataAndAgeFilter() throws Exception {
+        OffsetDateTime now = OffsetDateTime.now(java.time.ZoneOffset.UTC);
+        jdbc.update("UPDATE transfers SET created_at=?", now);
+        jdbc.update("UPDATE transfers SET created_at=? WHERE id=1", now.minusHours(2));
+        jdbc.update("UPDATE recipients SET name=? WHERE id=1", "Updated recipient name");
+        mvc.perform(get("/reports/pending"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rows.length()").value(1))
+                .andExpect(jsonPath("$.rows[0].id").value(1))
+                .andExpect(jsonPath("$.rows[0].recipientName").value("Updated recipient name"))
+                .andExpect(jsonPath("$.rows[0].total").value(12));
+    }
+
+    @Test
+    void monthlyReportUsesUtcBoundariesAndIncludesZeroActivity() throws Exception {
+        OffsetDateTime start = OffsetDateTime.now(java.time.ZoneOffset.UTC)
+                .withDayOfMonth(1).truncatedTo(java.time.temporal.ChronoUnit.DAYS);
+        jdbc.update("UPDATE transfers SET created_at=?", start.minusSeconds(1));
+        jdbc.update("UPDATE transfers SET created_at=? WHERE id IN (1,4)", start);
+        jdbc.update("UPDATE transfers SET created_at=? WHERE id=8", start.plusMonths(1));
+        mvc.perform(get("/reports/monthly"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rows.length()").value(3))
+                .andExpect(jsonPath("$.rows[0].customerName").value("Tariro Moyo"))
+                .andExpect(jsonPath("$.rows[0].amount").value(110))
+                .andExpect(jsonPath("$.rows[0].fee").value(5))
+                .andExpect(jsonPath("$.rows[1].amount").value(0))
+                .andExpect(jsonPath("$.rows[2].amount").value(0));
+    }
+
+    @Test
+    void reportsCustomersWithoutTransfers() throws Exception {
+        mvc.perform(get("/reports/inactive"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rows.length()").value(1))
+                .andExpect(jsonPath("$.rows[0].customerName").value("Rudo Ncube"));
+        mvc.perform(get("/reports/unknown")).andExpect(status().isNotFound());
+    }
 }
