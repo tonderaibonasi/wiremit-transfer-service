@@ -1,0 +1,33 @@
+# Java and Maven build output
+**/target/
+*.class
+*.log
+
+# IDE settings
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+**/application-local.yml
+**/application-local.yaml
+**/application-local.properties
+*.pem
+*.key
+*.p12
+*.jks
+
+# Frontend build output and dependencies
+**/node_modules/
+**/dist/
+**/coverage/
+
+# Operating system files
+.DS_Store
+Thumbs.db
