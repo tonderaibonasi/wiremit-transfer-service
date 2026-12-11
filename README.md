@@ -19,13 +19,13 @@ On Windows, use `mvnw.cmd clean verify`.
 
 ## Configuration
 
-Set these environment variables before starting the application:
+Database settings are read from environment variables:
 
 | Variable | Description |
 | --- | --- |
-| `DB_URL` | `jdbc:postgresql://localhost:5432/wiremit_transfer_db` |
-| `DB_USERNAME` | Database username |
-| `DB_PASSWORD` | Database password |
+| `DB_URL` | Defaults to `jdbc:postgresql://localhost:5432/wiremit_transfer_db` |
+| `DB_USERNAME` | Defaults to `postgres` |
+| `DB_PASSWORD` | Required database password |
 
 The application validates the database schema on startup and does not create or
 modify it.
@@ -68,11 +68,63 @@ Run the unit tests from `backend/`:
 ./mvnw test
 ```
 
-On Windows, use `mvnw.cmd test`. These tests do not require a running database.
-They cover the five required examples, rounding boundaries, and invalid amounts.
+On Windows, use `mvnw.cmd test`. Fee tests cover the five required examples,
+rounding boundaries, and invalid amounts.
+
+## API
+
+After initializing PostgreSQL, start the application from `backend/`. In PowerShell:
+
+```powershell
+$env:DB_PASSWORD = '<your database password>'
+.\mvnw.cmd spring-boot:run
+```
+
+On Linux or macOS, set `DB_PASSWORD` and run `./mvnw spring-boot:run`.
+The default address is `http://localhost:8080`.
+
+| Method | Endpoint | Result |
+| --- | --- | --- |
+| GET | `/health` | 200 with `{"status":"ok"}`; 503 if the database is unavailable |
+| POST | `/transfers` | 201 with the saved PENDING transfer and a Location header |
+| GET | `/transfers/{id}` | 200 with the transfer; 404 if missing |
+| PATCH | `/transfers/{id}/cancel` | 200 with the cancelled transfer; 404 if missing; 409 unless PENDING |
+| GET | `/customers/{id}/transfers` | 200 with transfers newest first; 404 if the customer is missing |
+
+Create a transfer using the sample customer and recipient:
+
+```powershell
+$transfer = Invoke-RestMethod -Method Post -Uri http://localhost:8080/transfers `
+    -ContentType 'application/json' `
+    -Body '{"customerId":1,"recipientId":1,"amount":100.00}'
+$transfer
+Invoke-RestMethod "http://localhost:8080/transfers/$($transfer.id)"
+Invoke-RestMethod -Method Patch "http://localhost:8080/transfers/$($transfer.id)/cancel"
+Invoke-RestMethod 'http://localhost:8080/customers/1/transfers?status=PENDING'
+```
+
+The create request accepts only the customer ID, recipient ID, and amount. The
+service calculates the fee and total and assigns the status and creation time.
+Invalid input returns 400 with a JSON `message`. Status filters are uppercase:
+`PENDING`, `PAID`, `FAILED`, or `CANCELLED`. An existing customer with no matching
+transfers receives an empty list. Equal creation times are ordered by ID descending.
+Cancellation runs in a transaction with a database row lock.
+
+## API tests
+
+Run `./mvnw clean verify` (Windows: `.\mvnw.cmd clean verify`) from `backend/`.
+The default tests use an isolated H2 database with the Task 1 schema and sample
+data, adapting PostgreSQL-specific SQL syntax for H2. Requests run
+through the controllers, validation, services, and JPA repositories. Each test's
+data changes are rolled back. Database failure responses are tested separately.
+
+To run the same tests against PostgreSQL, set `TEST_DB_URL`, `TEST_DB_USERNAME`,
+and `TEST_DB_PASSWORD` to an empty, disposable test database before running Maven.
+The tests initialize its schema and sample data. Do not use the application database
+for these settings. CI runs the suite against both H2 and PostgreSQL 17.
 
 ## Development status
 
 The repository contains the application bootstrap, database schema, sample data,
-reporting queries, and fee calculation with unit tests. Transfer endpoints,
-API tests, and container configuration have not yet been implemented.
+reporting queries, fee calculation, and all five API endpoints with automated tests.
+Container configuration has not yet been implemented.

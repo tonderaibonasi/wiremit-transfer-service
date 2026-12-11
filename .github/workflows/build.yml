@@ -10,6 +10,20 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: wiremit_transfer_test
+          POSTGRES_USER: wiremit_test
+          POSTGRES_PASSWORD: test_only_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wiremit_test -d wiremit_transfer_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -23,3 +37,9 @@ jobs:
           cache-dependency-path: backend/pom.xml
       - name: Verify
         run: ./mvnw --batch-mode --no-transfer-progress clean verify
+      - name: Test against PostgreSQL
+        env:
+          TEST_DB_URL: jdbc:postgresql://localhost:5432/wiremit_transfer_test
+          TEST_DB_USERNAME: wiremit_test
+          TEST_DB_PASSWORD: test_only_password
+        run: ./mvnw --batch-mode --no-transfer-progress test
