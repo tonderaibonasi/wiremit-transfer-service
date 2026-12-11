@@ -1,130 +1,143 @@
 # Wiremit Transfer Service
 
-Spring Boot backend for a USD money transfer service, using Java 21 and PostgreSQL.
+USD transfers API built with Java 21, Spring Boot, and PostgreSQL 17.
 
-## Requirements
+## Start with Docker
 
-- JDK 21
-- PostgreSQL for running the application
+Install Docker with Compose and start Docker Desktop if using Windows. On a new
+checkout, copy `.env.example` to `.env` from the repository root:
 
-## Build
+```powershell
+Copy-Item .env.example .env
+```
 
-From `backend/`, run:
+On Linux or macOS, use `cp .env.example .env`. Keep an existing configured `.env`
+when restarting. Set `DB_PASSWORD` in `.env` to a local password, then start both
+services with one command:
+
+```sh
+docker compose up --build --detach --wait
+```
+
+The API is available at `http://localhost:8080`. If that port is occupied, change
+`API_PORT` in `.env` and use that port in the examples below. The first build runs
+the automated tests. PostgreSQL loads `database/schema.sql`, followed by
+`database/sample_data.sql`, when its data volume is first created. The API waits
+for database readiness and validates the schema without modifying it.
+
+```sh
+docker compose ps
+docker compose logs api
+docker compose down
+```
+
+Stopping the stack preserves database data. Initialization scripts do not run
+again on an existing volume. To remove the Compose database and start fresh, run
+`docker compose down --volumes` before starting again. This deletes that stack's
+data. The container database is separate from any PostgreSQL instance on your host.
+
+## Configuration
+
+`.env` is ignored by Git and excluded from the Docker build context.
+
+| Variable | Purpose |
+| --- | --- |
+| `DB_NAME` | Compose database name; defaults to `wiremit_transfer_db` |
+| `DB_USERNAME` | Compose database user; defaults to `wiremit` |
+| `DB_PASSWORD` | Required database password; no default |
+| `API_PORT` | Host API port; defaults to `8080` |
+| `DB_URL` | JDBC URL for running the API outside Compose |
+
+Compose supplies `DB_URL` using the database service name `db`. Changing credentials
+in `.env` does not change credentials in an existing PostgreSQL volume.
+
+## Tests and CI
+
+With JDK 21 installed, run from `backend/`:
 
 ```sh
 ./mvnw clean verify
 ```
 
-On Windows, use `mvnw.cmd clean verify`.
+On Windows, use `.\mvnw.cmd clean verify`. No local Maven installation is needed.
+The suite covers fee calculations and all five endpoints, including invalid input,
+missing records, ownership, cancellation conflicts, ordering, and status filters.
+The default integration tests use isolated H2 data and adapt PostgreSQL-specific
+SQL syntax. Changes made by individual integration tests are rolled back.
 
-## Configuration
+To run the same suite against PostgreSQL, set `TEST_DB_URL`, `TEST_DB_USERNAME`, and
+`TEST_DB_PASSWORD` for an empty, disposable test database. The tests initialize its
+schema and sample data; do not point them at your application database.
 
-Database settings are read from environment variables:
-
-| Variable | Description |
-| --- | --- |
-| `DB_URL` | Defaults to `jdbc:postgresql://localhost:5432/wiremit_transfer_db` |
-| `DB_USERNAME` | Defaults to `postgres` |
-| `DB_PASSWORD` | Required database password |
-
-The application validates the database schema on startup and does not create or
-modify it.
-
-## Database
-
-Create an empty PostgreSQL database named `wiremit_transfer_db`. From the repository
-root, run the scripts in order, replacing `postgres` with your database username:
-
-```sh
-psql -X -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -d wiremit_transfer_db -f database/schema.sql
-psql -X -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -d wiremit_transfer_db -f database/sample_data.sql
-psql -X -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -d wiremit_transfer_db -f database/queries.sql
-```
-
-These are one-time initialization scripts for an empty database. The sample data
-contains fictional names, three customers, four recipients, and ten transfers.
-One customer has no transfers so the final query returns a result.
-
-Monetary values use exact decimal types in USD. Fees are rounded to two decimal
-places, with half-cent ties rounded up, and totals must equal amount plus fee.
-A transfer's recipient must belong to its customer.
-
-Reports use UTC calendar months. Monthly totals include every status and show zero
-for customers with no transfers that month, ordered by total amount descending.
-"Never sent a transfer" means no transfer records in any status. Pending transfers
-exactly one hour old are excluded from the older-than-one-hour report.
-
-## Fee calculation
-
-`FeeCalculator` calculates 3% of the transfer amount with a USD 2.00 minimum,
-returning two decimal places using half-up rounding. It accepts amounts from
-USD 10.00 through USD 1,000.00 and rejects missing amounts or fractions of a cent.
-Trailing zeros beyond two decimal places are accepted because they do not change
-the monetary value.
-
-Run the unit tests from `backend/`:
-
-```sh
-./mvnw test
-```
-
-On Windows, use `mvnw.cmd test`. Fee tests cover the five required examples,
-rounding boundaries, and invalid amounts.
+GitHub Actions runs tests against H2 and PostgreSQL on every push and pull request,
+then builds and starts the Compose stack and checks `/health`.
 
 ## API
-
-After initializing PostgreSQL, start the application from `backend/`. In PowerShell:
-
-```powershell
-$env:DB_PASSWORD = '<your database password>'
-.\mvnw.cmd spring-boot:run
-```
-
-On Linux or macOS, set `DB_PASSWORD` and run `./mvnw spring-boot:run`.
-The default address is `http://localhost:8080`.
 
 | Method | Endpoint | Result |
 | --- | --- | --- |
 | GET | `/health` | 200 with `{"status":"ok"}`; 503 if the database is unavailable |
-| POST | `/transfers` | 201 with the saved PENDING transfer and a Location header |
+| POST | `/transfers` | 201 with a PENDING transfer and a Location header; 400 for invalid input |
 | GET | `/transfers/{id}` | 200 with the transfer; 404 if missing |
-| PATCH | `/transfers/{id}/cancel` | 200 with the cancelled transfer; 404 if missing; 409 unless PENDING |
-| GET | `/customers/{id}/transfers` | 200 with transfers newest first; 404 if the customer is missing |
+| PATCH | `/transfers/{id}/cancel` | 200 if cancelled; 404 if missing; 409 unless PENDING |
+| GET | `/customers/{id}/transfers` | Newest first; optional `?status=PENDING`; 404 if the customer is missing |
 
-Create a transfer using the sample customer and recipient:
+Example in PowerShell using the sample customer and recipient:
 
 ```powershell
+Invoke-RestMethod http://localhost:8080/health
 $transfer = Invoke-RestMethod -Method Post -Uri http://localhost:8080/transfers `
     -ContentType 'application/json' `
     -Body '{"customerId":1,"recipientId":1,"amount":100.00}'
 $transfer
 Invoke-RestMethod "http://localhost:8080/transfers/$($transfer.id)"
+try {
+    Invoke-RestMethod -Method Post -Uri http://localhost:8080/transfers `
+        -ContentType 'application/json' `
+        -Body '{"customerId":1,"recipientId":1,"amount":9.99}' -ErrorAction Stop
+} catch {
+    Write-Output ("HTTP {0}" -f [int]$_.Exception.Response.StatusCode)
+    Write-Output $_.ErrorDetails.Message
+}
 Invoke-RestMethod -Method Patch "http://localhost:8080/transfers/$($transfer.id)/cancel"
 Invoke-RestMethod 'http://localhost:8080/customers/1/transfers?status=PENDING'
 ```
 
-The create request accepts only the customer ID, recipient ID, and amount. The
-service calculates the fee and total and assigns the status and creation time.
-Invalid input returns 400 with a JSON `message`. Status filters are uppercase:
-`PENDING`, `PAID`, `FAILED`, or `CANCELLED`. An existing customer with no matching
-transfers receives an empty list. Equal creation times are ordered by ID descending.
-Cancellation runs in a transaction with a database row lock.
+The valid request returns fee `3.00`, total `103.00`, and status `PENDING`.
+The invalid request returns HTTP 400 with an amount validation message. Cancellation
+returns status `CANCELLED`. Run the three reports below to complete the demonstration.
 
-## API tests
+Amounts must be USD 10.00–1,000.00, with no fractions of a cent. The service
+calculates a 3% fee with a USD 2.00 minimum, rounded half-up to two decimal places.
+Trailing decimal zeros are accepted. Errors include a JSON `message`. Status
+filters are uppercase: `PENDING`, `PAID`, `FAILED`, or `CANCELLED`. Empty results
+return `[]`. Cancellation uses a transaction and a row lock; timestamp ties in
+lists are ordered by ID descending.
 
-Run `./mvnw clean verify` (Windows: `.\mvnw.cmd clean verify`) from `backend/`.
-The default tests use an isolated H2 database with the Task 1 schema and sample
-data, adapting PostgreSQL-specific SQL syntax for H2. Requests run
-through the controllers, validation, services, and JPA repositories. Each test's
-data changes are rolled back. Database failure responses are tested separately.
+## Database reports
 
-To run the same tests against PostgreSQL, set `TEST_DB_URL`, `TEST_DB_USERNAME`,
-and `TEST_DB_PASSWORD` to an empty, disposable test database before running Maven.
-The tests initialize its schema and sample data. Do not use the application database
-for these settings. CI runs the suite against both H2 and PostgreSQL 17.
+Run all three reports against the Compose database:
 
-## Development status
+```sh
+docker compose exec db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /queries.sql'
+```
 
-The repository contains the application bootstrap, database schema, sample data,
-reporting queries, fee calculation, and all five API endpoints with automated tests.
-Container configuration has not yet been implemented.
+Reports use UTC calendar months. Monthly totals include all statuses and customers
+with zero activity, ordered by total amount descending. "Never sent" means no
+transfer records in any status. Pending transfers exactly one hour old are excluded
+from the older-than-one-hour report. Sample data contains 3 fictional customers,
+4 recipients, and 10 transfers covering all statuses and multiple dates.
+
+## Run without Docker
+
+Install JDK 21 and PostgreSQL, create an empty `wiremit_transfer_db`, then run
+`database/schema.sql` and `database/sample_data.sql` in order using `psql`.
+Set `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD`. The URL defaults to
+`jdbc:postgresql://localhost:5432/wiremit_transfer_db` and username to `postgres`.
+From `backend/`, run `./mvnw spring-boot:run` or `.\mvnw.cmd spring-boot:run` on Windows.
+
+## Focus and next steps
+
+The focus is backend correctness: exact monetary calculations, database constraints,
+transactional cancellation, and automated tests. Next steps are versioned database
+migrations, pagination for transfer history, and idempotency keys for transfer creation.

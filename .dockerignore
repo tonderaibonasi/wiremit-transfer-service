@@ -1,0 +1,14 @@
+.git
+.github
+.idea
+.vscode
+.env
+.env.*
+**/target
+**/node_modules
+**/*.log
+**/*.pem
+**/*.key
+**/*.p12
+**/*.jks
+**/application-local.*

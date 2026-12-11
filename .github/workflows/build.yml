@@ -43,3 +43,22 @@ jobs:
           TEST_DB_USERNAME: wiremit_test
           TEST_DB_PASSWORD: test_only_password
         run: ./mvnw --batch-mode --no-transfer-progress test
+      - name: Start container stack
+        working-directory: .
+        env:
+          DB_PASSWORD: test_only_password
+        run: docker compose up --build --detach --wait --wait-timeout 120
+      - name: Check container API
+        run: curl --fail --silent --show-error http://localhost:8080/health
+      - name: Container logs
+        if: failure()
+        working-directory: .
+        env:
+          DB_PASSWORD: test_only_password
+        run: docker compose logs
+      - name: Stop container stack
+        if: always()
+        working-directory: .
+        env:
+          DB_PASSWORD: test_only_password
+        run: docker compose down --volumes
