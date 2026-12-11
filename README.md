@@ -54,8 +54,25 @@ for customers with no transfers that month, ordered by total amount descending.
 "Never sent a transfer" means no transfer records in any status. Pending transfers
 exactly one hour old are excluded from the older-than-one-hour report.
 
+## Fee calculation
+
+`FeeCalculator` calculates 3% of the transfer amount with a USD 2.00 minimum,
+returning two decimal places using half-up rounding. It accepts amounts from
+USD 10.00 through USD 1,000.00 and rejects missing amounts or fractions of a cent.
+Trailing zeros beyond two decimal places are accepted because they do not change
+the monetary value.
+
+Run the unit tests from `backend/`:
+
+```sh
+./mvnw test
+```
+
+On Windows, use `mvnw.cmd test`. These tests do not require a running database.
+They cover the five required examples, rounding boundaries, and invalid amounts.
+
 ## Development status
 
 The repository contains the application bootstrap, database schema, sample data,
-and reporting queries. Transfer endpoints, application business logic, automated
-application tests, and container configuration have not yet been implemented.
+reporting queries, and fee calculation with unit tests. Transfer endpoints,
+API tests, and container configuration have not yet been implemented.
